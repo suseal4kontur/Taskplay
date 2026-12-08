@@ -1,0 +1,59 @@
+name: Build and release
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build Taskplay
+        run: msbuild Taskplay.sln /m /p:Configuration=Release /p:Platform="Any CPU" /verbosity:minimal
+
+      - name: Package build
+        shell: pwsh
+        run: Compress-Archive -Path Taskplay/bin/Release/* -DestinationPath Taskplay-${{ github.sha }}.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Taskplay-${{ github.sha }}
+          path: Taskplay-${{ github.sha }}.zip
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: Taskplay-${{ github.sha }}
+          path: dist
+
+      - name: Create prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ci-${{ github.sha }}
+          name: Taskplay CI build ${{ github.sha }}
+          prerelease: true
+          generate_release_notes: true
+          files: dist/Taskplay-${{ github.sha }}.zip
